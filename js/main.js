@@ -155,9 +155,9 @@ function tourStep(now) {
 
 // ---------- grabacion ----------
 const rec = new Recorder(canvas);
-function startRec() {
+async function startRec() {
   if (rec.active) return;
-  if (!rec.start()) { toast('Este navegador no permite grabar video.'); return; }
+  if (!(await rec.start())) { toast('Este navegador no permite grabar video.'); return; }
   $('[data-act="rec"]').classList.add('on'); $('[data-act="rec"]').textContent = '■ Detener';
   toast(`Grabando (${rec.ext.toUpperCase()})…`);
 }
@@ -213,6 +213,7 @@ function loop(now) {
   else if (state.mode === 'walk') walker.update(dt);
   else controls.update();
   renderer.render(scene, camera);
+  if (rec.active) rec.capture(now);
   requestAnimationFrame(loop);
 }
 load().catch((e) => { console.error(e); const l = $('#loading'); if (l) l.textContent = 'Error al cargar: ' + e.message; });
