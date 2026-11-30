@@ -1,0 +1,13 @@
+import { LibreDwg, Dwg_File_Type } from '@mlightcad/libredwg-web';
+import fs from 'fs';
+const lib = await LibreDwg.create();
+const buf = fs.readFileSync('/mnt/user-data/uploads/5e3964d6-PROYECTO_BARILLAS_2018.dwg');
+const data = lib.dwg_read_data(buf.buffer.slice(buf.byteOffset, buf.byteOffset+buf.byteLength), Dwg_File_Type.DWG);
+const db = lib.convert(data);
+fs.writeFileSync('db.json', JSON.stringify(db));
+const ents = db.entities||[];
+const cnt={}; for(const e of ents) cnt[e.type]=(cnt[e.type]||0)+1;
+console.log('entities',ents.length, cnt);
+console.log('layers', (db.tables?.LAYER?.entries||[]).map(l=>l.name).join(', '));
+console.log('blocks', Object.keys(db.tables?.BLOCK_RECORD?.entries?.length?{}:{}).length);
+lib.dwg_free(data);

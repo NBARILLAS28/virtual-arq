@@ -58,3 +58,12 @@ models/                      modelo leído del PDF + extras
 tools/extract_pdf.py         lector de planos PDF
 vendor/                      three.js r170 (MIT)
 ```
+
+
+## Modelos
+- `?modelo=casa-pastora` (por defecto): leído del PDF con `tools/extract_pdf.py`, construido con `js/builder.js`.
+- `?modelo=barillas`: vivienda unifamiliar leída de un **DWG** (AutoCAD 2018). Pasos:
+  1. `tools/dwg_dump.mjs` + `tools/dwg_entities.mjs` (npm `@mlightcad/libredwg-web`) vuelcan las entidades del DWG a `ents.json`.
+  2. `tools/extract_dwg.py ents.json models/barillas.json` saca muros por planta y vidrios (capa `muro` / `viga-ventana`) y los pasa a coordenadas del visor.
+  3. `tools/make_barillas_extras.py` escribe `models/barillas.extras.json` (muebles, escalera, vacíos, frente del garage).
+  4. `js/builder2.js` levanta el modelo; `js/tours.js` define el recorrido automático de cada casa.

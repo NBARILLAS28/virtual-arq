@@ -31,3 +31,4 @@ body[data-mode="walk"] #hint { display:block; }
 #vid .row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
 [hidden] { display:none !important; }
 @media (min-width:900px) { nav#bar { left:50%; right:auto; transform:translateX(-50%); bottom:14px; border:1px solid var(--line); border-radius:16px; padding:8px 12px; max-width:calc(100% - 28px); } #joy { display:none !important; } #hint { bottom:78px; } }
+a.ghost#modelsw { font-size:12px; padding:7px 12px; border-radius:18px; background:rgba(255,255,255,.1); color:#fff; text-decoration:none; white-space:nowrap; }

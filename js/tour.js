@@ -14,40 +14,13 @@ const smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const lerpAng = (a, b, t) => a + angDiff(a, b) * t;
 
-// ---- paradas en primera persona ----
-// x,z,y(piso) | poi: puntos que mira [x,y,z] (varios = panoramica) | hold: segundos detenido | level: cambia la vista al pasar
-const STOPS = [
-  { x: 4.8, z: 6.0, y: 0 },
-  { x: 4.8, z: -2.2, y: 0.9, poi: [[4.8, 1.7, -5.0]] },
-  { x: 4.8, z: -3.5, y: 0.9, level: 'pb' },                                   // puerta de entrada
-  { x: 2.4, z: -5.6, y: 0.9, hold: 2.8, poi: [[1.45, 1.3, -8.25], [0.2, 1.0, -4.5], [3.8, 1.2, -6.8]] },  // sala: TV, ventanal, sillon
-  { x: 3.4, z: -8.6, y: 0.9, poi: [[1.8, 1.4, -10.0]] },                        // pasillo con la jardinera
-  { x: 5.4, z: -5.8, y: 0.9, hold: 2.2, poi: [[6.8, 0.7, -7.0], [4.6, 1.2, -6.6]] },                // dormitorio
-  { x: 6.4, z: -9.0, y: 0.9, hold: 1.6, poi: [[6.45, 0.5, -9.6], [7.55, 1.0, -9.5]] },              // servicio sanitario
-  { x: 3.6, z: -12.2, y: 0.9, poi: [[3.6, 1.4, -15.0]] },
-  { x: 3.8, z: -14.0, y: 0.9, hold: 3.2, poi: [[1.75, 1.0, -16.9], [2.8, 0.9, -15.2], [5.9, 0.8, -15.2]] },  // cocina y comedor
-  { x: 7.5, z: -14.2, y: 0.9, hold: 1.8, poi: [[5.9, 0.8, -15.2], [5.0, 1.4, -17.2]] },
-  { x: 4.2, z: -16.4, y: 0.9, hold: 1.4, poi: [[4.2, 1.5, -19.5]] },           // puerta trasera hacia el patio
-  { x: 3.4, z: -10.6, y: 0.9 },
-  // escalera y planta alta
-  { x: 2.8, z: -10.6, y: 3.62, level: 'sin-techo' },
-  { x: 3.6, z: -12.4, y: 3.62 },
-  { x: 3.4, z: -15.2, y: 3.62, hold: 2.2, poi: [[1.95, 3.9, -16.2], [0.2, 4.6, -17.3]] },          // dormitorio posterior izquierdo
-  { x: 5.0, z: -15.2, y: 3.62, hold: 2.2, poi: [[6.7, 3.9, -16.2], [8.1, 4.6, -16.0]] },            // dormitorio posterior derecho
-  { x: 5.4, z: -9.2, y: 3.62, hold: 1.4, poi: [[6.6, 3.9, -9.5], [4.65, 3.8, -9.15]] },             // bano principal
-  { x: 3.1, z: -5.0, y: 3.62, hold: 2.6, poi: [[1.6, 4.0, -5.0], [1.5, 4.8, -1.9]] },               // dormitorio principal hacia el balcon
-];
-
-export function buildTour(house) {
+export function buildTour(house, cfg) {
+  const { STOPS } = cfg;
   const pl = new PathPlanner(house);
-  const D1 = 18;                        // duracion toma de dron
+  const D1 = cfg.D1 ?? 18;                        // duracion toma de dron
   // ---------- 1) dron ----------
-  const dronePos = new THREE.CatmullRomCurve3([
-    V(-11, 8.5, 13), V(-15, 8, -3), V(-7, 8.5, -25), V(13, 8.5, -26), V(19, 8, -7), V(15, 6, 7), V(9.5, 3.4, 10), V(6.2, 2.2, 8.2), V(4.8, EYE, 6.0),
-  ], false, 'centripetal');
-  const droneLook = new THREE.CatmullRomCurve3([
-    V(3, 2.5, -4), V(4, 2.5, -9), V(4, 2.5, -9), V(4, 2.5, -9), V(4, 2.5, -9), V(4.5, 2.2, -5), V(4.6, 2.0, -3), V(4.8, 1.8, -3.5), V(4.8, 1.7, -4.5),
-  ], false, 'centripetal');
+  const dronePos = new THREE.CatmullRomCurve3(cfg.drone.pos.map((p) => V(...p)), false, 'centripetal');
+  const droneLook = new THREE.CatmullRomCurve3(cfg.drone.look.map((p) => V(...p)), false, 'centripetal');
 
   // ---------- 2/3) primera persona ----------
   const pts = [];                       // puntos densos {x,z,y,s}
@@ -92,10 +65,10 @@ export function buildTour(house) {
   const D2end = t;                       // fin de primera persona
   // fundido final PA -> exterior
   const FADE = 0.6;
-  const D4 = 10;
+  const D4 = cfg.D4 ?? 10;
   const exterior = {
-    pos: new THREE.CatmullRomCurve3([V(-5.5, 2.0, 9.5), V(-1.5, 1.9, 9.0), V(3.5, 2.0, 9.5), V(8.0, 2.6, 10.5), V(10.5, 4.2, 13), V(8.5, 7.0, 16)], false, 'centripetal'),
-    look: new THREE.CatmullRomCurve3([V(1.5, 0.9, -1.5), V(2.0, 0.9, -1.8), V(5.8, 0.9, -2.4), V(6.7, 0.9, -2.4), V(5.5, 1.5, -4.0), V(4.5, 2.6, -5.5)], false, 'centripetal'),
+    pos: new THREE.CatmullRomCurve3(cfg.exterior.pos.map((p) => V(...p)), false, 'centripetal'),
+    look: new THREE.CatmullRomCurve3(cfg.exterior.look.map((p) => V(...p)), false, 'centripetal'),
   };
   const tExt0 = D2end + FADE;            // inicio del exterior
   const duration = tExt0 + D4;
@@ -180,6 +153,8 @@ export function buildTour(house) {
     duration,
     total,
     stops,
+    holds: holds.map((h) => ({ t0: +h.t0.toFixed(1), t1: +h.t1.toFixed(1), x: h.stop.x, z: h.stop.z })),
+    runs: runs.map((r) => ({ t0: +r.t0.toFixed(1), t1: +r.t1.toFixed(1) })),
     reset() { yawPrev = null; },
     // devuelve la pose de la camara en coordenadas del modelo
     sample(tt, out) {

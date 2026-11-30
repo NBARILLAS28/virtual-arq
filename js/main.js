@@ -3,6 +3,8 @@ import { OrbitControls } from '../vendor/OrbitControls.js';
 import { Sky } from '../vendor/Sky.js';
 import { makeMaterials, upgradeMaterials } from './materials.js';
 import { buildHouse } from './builder.js';
+import { buildHouse2 } from './builder2.js';
+import { TOURS } from './tours.js';
 import { Walker, bindJoystick } from './walk.js';
 import { Recorder } from './record.js';
 import { buildTour } from './tour.js';
@@ -77,13 +79,25 @@ const M = makeMaterials(quality);
 upgradeMaterials(M, renderer);
 let house, walker, controls;
 const state = { mode: 'orbit', level: 'todo', mirror: false, tour: null, hour: 11 };
+// modelos disponibles: ?modelo=casa-pastora (planos PDF) | ?modelo=barillas (DWG 2018)
+const MODELS = {
+  'casa-pastora': { name: 'Casa Pastora', json: 'models/casa-pastora.json', extras: 'models/casa-pastora.extras.json', build: buildHouse },
+  barillas: { name: 'Vivienda Barillas', json: 'models/barillas.json', extras: 'models/barillas.extras.json', build: buildHouse2 },
+};
+const MODEL_KEY = (new URLSearchParams(location.search).get('modelo') || 'casa-pastora');
+const MODEL = MODELS[MODEL_KEY] || MODELS['casa-pastora'];
+const MODEL_ID = MODELS[MODEL_KEY] ? MODEL_KEY : 'casa-pastora';
+let orbitView = [-13, 7.5, 19];
 
 async function load() {
   const [model, extras] = await Promise.all([
-    fetch('models/casa-pastora.json').then((r) => r.json()),
-    fetch('models/casa-pastora.extras.json').then((r) => r.json()),
+    fetch(MODEL.json).then((r) => r.json()),
+    fetch(MODEL.extras).then((r) => r.json()),
   ]);
-  house = buildHouse(model, extras, M, quality);
+  house = MODEL.build(model, extras, M, quality);
+  if (house.view) orbitView = house.view.orbit;
+  sun.target.position.copy(house.center);
+  camera.position.set(...orbitView);
   scene.add(house.root);
   walker = new Walker(camera, canvas, house);
   bindJoystick($('#joy'), walker);
@@ -94,7 +108,8 @@ async function load() {
   setHour(state.hour);
   $('#loading').remove();
   document.body.classList.add('ready');
-  $('#info').textContent = `${model.meta.fuente} · ${house.stats.walls} muros, ${house.stats.windows} ventanas, ${house.stats.doors} puertas`;
+  { const sw = $('#modelsw'); if (sw) { const other = MODEL_ID === 'barillas'; sw.href = other ? '?modelo=casa-pastora' : '?modelo=barillas'; sw.textContent = other ? 'Casa Pastora' : 'Vivienda Barillas'; } }
+  $('#info').textContent = `${MODEL.name} · ${model.meta.fuente} · ${house.stats.walls} muros, ${house.stats.windows} ventanas, ${house.stats.doors} puertas`;
   window.__va = { THREE, scene, camera, controls, walker, house, state, setMode, setLevel, setMirror, setHour, tour: startTour, tourAt, tourPlan: () => tourPlan, renderer, recorder: () => rec };
   requestAnimationFrame(loop);
 }
@@ -113,8 +128,12 @@ function setMode(m) {
   } else {
     walker.stop();
     controls.enabled = true;
-    if (m === 'top') { setLevel('sin-techo'); flyTo(new THREE.Vector3(4.1, 40, -8.6), new THREE.Vector3(4.1, 0, -9), 900); }
-    if (m === 'orbit') { flyTo(new THREE.Vector3(-13, 7.5, 19), house.center.clone(), 900); }
+    if (m === 'top') {
+      setLevel('sin-techo');
+      const tv = house.view && house.view.top;
+      flyTo(tv ? new THREE.Vector3(...tv.pos) : new THREE.Vector3(4.1, 40, -8.6), tv ? new THREE.Vector3(...tv.target) : new THREE.Vector3(4.1, 0, -9), 900);
+    }
+    if (m === 'orbit') { flyTo(new THREE.Vector3(...orbitView), house.center.clone(), 900); }
   }
 }
 function setLevel(l) {
@@ -139,7 +158,7 @@ let tourPlan = null;
 async function startTour(withVideo = false, tStart = 0, tEnd = null) {
   if (!house || state.tour) return;
   if (state.mode === 'walk') setMode('orbit');
-  tourPlan = tourPlan || buildTour(house);
+  tourPlan = tourPlan || buildTour(house, TOURS[MODEL_ID]);
   tourPlan.reset();
   controls.enabled = false; fly = null;
   if (withVideo) await startRec();
@@ -149,7 +168,7 @@ async function startTour(withVideo = false, tStart = 0, tEnd = null) {
 const tourV = new THREE.Vector3();
 // vista previa/pruebas: congela el recorrido en el segundo t
 function tourAt(t) {
-  tourPlan = tourPlan || buildTour(house); tourPlan.reset(); if (!state.tour) { state.tour = { t, t0: 0, acc: 0, out: {}, video: false, level: null, freeze: true }; }
+  tourPlan = tourPlan || buildTour(house, TOURS[MODEL_ID]); tourPlan.reset(); if (!state.tour) { state.tour = { t, t0: 0, acc: 0, out: {}, video: false, level: null, freeze: true }; }
   state.tour.t = Math.min(t, tourPlan.duration - 0.01); return tourPlan.duration;
 }
 function tourStep() {
