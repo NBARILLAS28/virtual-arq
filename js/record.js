@@ -25,7 +25,7 @@ export class Recorder {
     const w = Math.max(2, Math.round((cw * k) / 2) * 2), h = Math.max(2, Math.round((ch * k) / 2) * 2);
     let codec = null;
     for (const c of H264) {
-      const cfg = { codec: c, width: w, height: h, bitrate: 5_000_000, framerate: FPS };
+      const cfg = { codec: c, width: w, height: h, bitrate: 3_000_000, framerate: FPS };
       try { const s = await VideoEncoder.isConfigSupported(cfg); if (s.supported) { codec = c; break; } } catch (_) {}
     }
     if (!codec) return false;
@@ -36,7 +36,7 @@ export class Recorder {
       output: (chunk, meta) => this.muxer.addVideoChunk(chunk, meta),
       error: (e) => console.warn('VideoEncoder', e),
     });
-    this.enc.configure({ codec, width: w, height: h, bitrate: 5_000_000, framerate: FPS, latencyMode: 'quality', avc: { format: 'avc' } });
+    this.enc.configure({ codec, width: w, height: h, bitrate: 3_000_000, framerate: FPS, latencyMode: 'quality', avc: { format: 'avc' } });
     this.t0 = performance.now(); this.idx = 0; this.mode = 'codecs'; this.ext = 'mp4';
     this.active = true;
     return true;
@@ -55,6 +55,16 @@ export class Recorder {
       this.enc.encode(f, { keyFrame: this.idx % (FPS * 2) === 0 });
       f.close(); this.idx++;
     }
+  }
+
+  // Cuadro exacto (modo recorrido grabado): el recorrido avanza 1/30 s por cuadro, sin saltos aunque el equipo vaya lento.
+  canAccept() { return this.mode !== 'codecs' || this.enc.encodeQueueSize < 6; }
+  pushFrame() {
+    if (!this.active || this.mode !== 'codecs') return;
+    this.cx.drawImage(this.canvas, 0, 0, this.cv.width, this.cv.height);
+    const f = new VideoFrame(this.cv, { timestamp: Math.round((this.idx * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
+    this.enc.encode(f, { keyFrame: this.idx % (FPS * 2) === 0 });
+    f.close(); this.idx++;
   }
 
   async start() {

@@ -5,6 +5,7 @@ import { makeMaterials, upgradeMaterials } from './materials.js';
 import { buildHouse } from './builder.js';
 import { Walker, bindJoystick } from './walk.js';
 import { Recorder } from './record.js';
+import { buildTour } from './tour.js';
 
 const $ = (s) => document.querySelector(s);
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -22,6 +23,11 @@ renderer.toneMappingExposure = 0.6;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 6000);
 camera.position.set(-13, 7.5, 19);
+scene.add(camera);
+// velo negro delante de la camara para los fundidos del recorrido (queda dentro del video grabado)
+const fadeMesh = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false }));
+fadeMesh.position.z = -0.3; fadeMesh.renderOrder = 9999; fadeMesh.visible = false; fadeMesh.frustumCulled = false; camera.add(fadeMesh);
+function setFade(a) { fadeMesh.visible = a > 0.004; fadeMesh.material.opacity = Math.min(1, a); }
 
 const sky = new Sky(); sky.scale.setScalar(3000); scene.add(sky);
 const su = sky.material.uniforms;
@@ -89,7 +95,7 @@ async function load() {
   $('#loading').remove();
   document.body.classList.add('ready');
   $('#info').textContent = `${model.meta.fuente} · ${house.stats.walls} muros, ${house.stats.windows} ventanas, ${house.stats.doors} puertas`;
-  window.__va = { THREE, scene, camera, controls, walker, house, state, setMode, setLevel, setMirror, setHour, tour: startTour, renderer, recorder: () => rec };
+  window.__va = { THREE, scene, camera, controls, walker, house, state, setMode, setLevel, setMirror, setHour, tour: startTour, tourAt, tourPlan: () => tourPlan, renderer, recorder: () => rec };
   requestAnimationFrame(loop);
 }
 
@@ -128,29 +134,46 @@ function flyTo(pos, target, ms = 900) {
 }
 
 // ---------- recorrido automatico ----------
-function startTour(withVideo = false) {
+// Dron alrededor -> entra por la puerta y recorre planta baja (sin techo) -> planta alta -> garage y jardin.
+let tourPlan = null;
+async function startTour(withVideo = false, tStart = 0, tEnd = null) {
+  if (!house || state.tour) return;
   if (state.mode === 'walk') setMode('orbit');
-  const P = (x, y, z) => new THREE.Vector3(x, y, z);
-  const pos = [P(-9, 10, 18), P(1, 3.2, 14), P(9, 3.6, 13), P(18, 9.5, 4), P(17, 10, -12), P(4, 13, -27), P(-10, 11, -14), P(-8, 10, 2),
-    P(4.1, 30, 3), P(4.1, 36, -9), P(-6, 16, 8)];
-  const tgt = [P(4, 3, -5), P(4.2, 3.4, -3), P(4.2, 3.2, -3), P(4, 2.5, -9), P(4, 2.5, -9), P(4, 2.5, -9), P(4, 2.5, -9), P(4, 2.5, -4),
-    P(4.1, 0, -9), P(4.1, 0, -9), P(4.1, 1.5, -9)];
-  state.tour = { t0: performance.now(), dur: 44000, cp: new THREE.CatmullRomCurve3(pos, false, 'centripetal'), ct: new THREE.CatmullRomCurve3(tgt, false, 'centripetal'), roofOff: false, video: withVideo };
-  controls.enabled = false;
-  setLevel('todo');
-  if (withVideo) startRec();
+  tourPlan = tourPlan || buildTour(house);
+  tourPlan.reset();
+  controls.enabled = false; fly = null;
+  if (withVideo) await startRec();
+  state.tour = { t: tStart, t0: performance.now() - tStart * 1000, acc: 0, out: {}, video: withVideo, level: null, tEnd };
+  toast(withVideo ? 'Grabando el recorrido…' : 'Recorrido automatico (toca un boton para salir)');
 }
-function tourStep(now) {
-  const T = state.tour, u = Math.max(0, Math.min(1, (now - T.t0) / T.dur));
-  const e = u * u * (3 - 2 * u) * 0.35 + u * 0.65; // arranque y llegada suaves
-  camera.position.copy(T.cp.getPoint(e));
-  camera.lookAt(T.ct.getPoint(e));
-  if (u > 0.74 && !T.roofOff) { T.roofOff = true; setLevel('sin-techo'); }
-  if (u >= 1) {
-    const v = T.video; state.tour = null; controls.enabled = true;
-    controls.target.copy(house.center); setLevel('todo'); setMode('orbit');
-    if (v) stopRec();
+const tourV = new THREE.Vector3();
+// vista previa/pruebas: congela el recorrido en el segundo t
+function tourAt(t) {
+  tourPlan = tourPlan || buildTour(house); tourPlan.reset(); if (!state.tour) { state.tour = { t, t0: 0, acc: 0, out: {}, video: false, level: null, freeze: true }; }
+  state.tour.t = Math.min(t, tourPlan.duration - 0.01); return tourPlan.duration;
+}
+function tourStep() {
+  const T = state.tour, o = T.out;
+  tourPlan.sample(T.t, o);
+  const mx = state.mirror ? -1 : 1;
+  if (o.mode === 'look') {
+    camera.position.set(o.pos.x * mx, o.pos.y, o.pos.z);
+    camera.lookAt(tourV.set(o.target.x * mx, o.target.y, o.target.z));
+  } else {
+    camera.position.set(o.x * mx, o.y, o.z);
+    const cp = Math.cos(o.pitch);
+    camera.lookAt(tourV.set((o.x + -Math.sin(o.yaw) * cp * 5) * mx, o.y + Math.sin(o.pitch) * 5, o.z + -Math.cos(o.yaw) * cp * 5));
   }
+  if (o.level !== T.level) { T.level = o.level; setLevel(o.level); }
+  setFade(o.fade || 0);
+  if (T.t >= (T.tEnd ?? tourPlan.duration)) endTour();
+}
+function cancelTour() { const v = state.tour && state.tour.video; state.tour = null; setFade(0); controls.enabled = true; if (v && rec.active) stopRec(); }
+function endTour() {
+  const v = state.tour && state.tour.video;
+  state.tour = null; setFade(0); controls.enabled = true;
+  controls.target.copy(house.center); setLevel('todo'); setMode('orbit');
+  if (v) stopRec();
 }
 
 // ---------- grabacion ----------
@@ -180,12 +203,12 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add
 // ---------- interfaz ----------
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || !house) return;
-  if (b.dataset.mode) { state.tour = null; setMode(b.dataset.mode); }
+  if (b.dataset.mode) { if (state.tour) cancelTour(); setMode(b.dataset.mode); }
   else if (b.dataset.level) setLevel(b.dataset.level);
   else if (b.dataset.act === 'mirror') { setMirror(!state.mirror); if (state.mode === 'walk') setMode('walk'); }
   else if (b.dataset.act === 'rec') rec.active ? stopRec() : startRec();
-  else if (b.dataset.act === 'tour') startTour(false);
-  else if (b.dataset.act === 'tourvideo') startTour(true);
+  else if (b.dataset.act === 'tour') (state.tour ? cancelTour() : startTour(false));
+  else if (b.dataset.act === 'tourvideo') (state.tour ? cancelTour() : startTour(true));
   else if (b.dataset.act === 'closevid') { $('#vid').hidden = true; $('#vid video').removeAttribute('src'); }
   else if (b.dataset.act === 'help') $('#help').hidden = !$('#help').hidden;
 });
@@ -203,17 +226,26 @@ addEventListener('resize', resize); resize();
 // ---------- bucle ----------
 let last = performance.now();
 function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const dtReal = (now - last) / 1000, dt = Math.min(0.05, dtReal); last = now;
   if (fly) {
     const t = Math.min(1, (now - fly.t0) / fly.ms), e = t * t * (3 - 2 * t);
     camera.position.lerpVectors(fly.p0, fly.p1, e); controls.target.lerpVectors(fly.t0v, fly.t1, e);
     if (t >= 1) fly = null;
   }
-  if (state.tour) tourStep(now);
-  else if (state.mode === 'walk') walker.update(dt);
+  let exact = false;
+  if (state.tour) {
+    const T = state.tour;
+    if (T.video && rec.active && rec.mode === 'codecs') {
+      // grabando: el recorrido avanza exactamente 1/30 s por cuadro de video
+      T.acc += dtReal;
+      if (T.acc < 1 / 30 - 0.004 || !rec.canAccept()) { requestAnimationFrame(loop); return; }
+      T.acc = 0; T.t += 1 / 30; exact = true;
+    } else if (T.freeze === undefined) T.t = (now - T.t0) / 1000;
+    tourStep();
+  } else if (state.mode === 'walk') walker.update(dt);
   else controls.update();
   renderer.render(scene, camera);
-  if (rec.active) rec.capture(now);
+  if (rec.active) { if (exact) rec.pushFrame(); else rec.capture(now); }
   requestAnimationFrame(loop);
 }
 load().catch((e) => { console.error(e); const l = $('#loading'); if (l) l.textContent = 'Error al cargar: ' + e.message; });
