@@ -6,6 +6,7 @@ import { makeCar } from './car.js';
 import { loadCar, CAR_MODELS } from './carmodel.js';
 import { makeTree, makeShrub } from './trees.js';
 import { placeFurniture, placeDecor, FURN } from './furniture.js';
+import { buildProc, PROC } from './procfurn.js';
 
 const EPS = 0.001;
 
@@ -288,6 +289,7 @@ export function buildHouse2(model, extras, M, quality = 'high') {
     const y0 = f.lvl === 'pb' ? g0 : FL.pa, grp = f.lvl === 'pb' ? G.pb : G.pa;
     const parts = [box(grp, f.x0, f.x1, y0, y0 + h, f.z0, f.z1, mat, { solid: f.t !== 'chair' })];
     if (FURN[f.t] && !f.keepBox) placeFurniture(grp, f, y0).then((m) => { if (m) parts.forEach((p) => p && (p.visible = false)); }).catch(() => {});
+    if (PROC[f.t]) { const pg = buildProc(f, M, y0); if (pg) { grp.add(pg); parts.forEach((p) => p && (p.visible = false)); } }
   });
   (extras.decor || []).forEach((d) => {
     const grp = d.lvl === 'pb' ? G.pb : G.pa;
